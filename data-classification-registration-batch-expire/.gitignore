@@ -1,0 +1,12 @@
+# AI / agent workspace files — never commit
+.hermes/
+
+# macOS junk
+.DS_Store
+
+# build output
+bin/
+obj/
+
+# local secrets
+appsettings.secrets.json

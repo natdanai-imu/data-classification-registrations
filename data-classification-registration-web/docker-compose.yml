@@ -1,0 +1,11 @@
+version: "3.4"
+
+services:
+  client-location-tracking-web:
+    image: location-tracking-dev:${TAG:-latest}
+    container_name: location-tracking-dev
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "850:8080"

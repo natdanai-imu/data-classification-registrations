@@ -1,0 +1,7 @@
+bin/
+obj/
+logs/
+appsettings.secrets.json
+*.user
+.vs/
+.DS_Store

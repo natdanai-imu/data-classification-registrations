@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>batch-noti — AI Agent Guide</title>
+    <style>
+        body { 
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
+            line-height: 1.6; 
+            color: #333; 
+            max-width: 1000px; 
+            margin: 0 auto; 
+            padding: 20px;
+            background-color: #f8f9fa;
+        }
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .header h1 { margin: 0; font-size: 28px; }
+        .header p { margin: 10px 0 0; opacity: 0.9; }
+        section {
+            background: white;
+            margin-bottom: 20px;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        h2 { color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 8px; }
+        h3 { color: #34495e; margin-top: 20px; }
+        table { width: 100%; border-collapse: collapse; margin: 15px 0; }
+        th, td { border: 1px solid #ddd; padding: 10px 12px; text-align: left; }
+        th { background-color: #3498db; color: white; }
+        tr:nth-child(even) { background-color: #f8f9fa; }
+        code { background-color: #f4f4f4; padding: 2px 6px; border-radius: 3px; font-family: 'Courier New', monospace; font-size: 14px; }
+        pre { background-color: #2c3e50; color: #ecf0f1; padding: 15px; border-radius: 5px; overflow-x: auto; font-family: 'Courier New', monospace; font-size: 13px; }
+        pre code { background-color: transparent; color: inherit; padding: 0; }
+        .pipeline { background: linear-gradient(90deg, #e8f5e9 0%, #c8e6c9 100%); border-left: 4px solid #4caf50; padding: 15px 15px 15px 20px; margin: 15px 0; border-radius: 0 5px 5px 0; }
+        .warning { background-color: #fff3cd; border-left: 4px solid #ffc107; padding: 10px; margin: 10px 0; border-radius: 0 5px 5px 0; }
+        .tip { background-color: #d4edda; border-left: 4px solid #28a745; padding: 10px; margin: 10px 0; border-radius: 0 5px 5px 0; }
+        .critical { background-color: #f8d7da; border-left: 4px solid #dc3545; padding: 10px; margin: 10px 0; border-radius: 0 5px 5px 0; }
+        ul.tight li { margin-bottom: 5px; }
+        ol.tight li { margin-bottom: 5px; }
+        .relationship-table td { text-align: center; }
+        .producer { background-color: #e3f2fd; }
+        .consumer { background-color: #fff3e0; }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>📧 batch-noti — AI Agent Guide</h1>
+    <p>.NET 10 Worker Service — Sends automated DCR destruction notifications via email</p>
+</div>
+
+<section>
+    <h2>📋 Overview</h2>
+    <p><strong>batch-noti</strong> is the <span class="critical">consumer</span> in the DCR destruction lifecycle. It reads 
+    destruction records created by <code>batch-expire</code>, checks for pending notifications, and sends 
+    daily-digest emails to department recipients via SMTP.</p>
+    
+    <div class="pipeline">
+        <strong>Pipeline:</strong><br>
+        [Quartz Cron] → BatNotiJob → BatNotiService → DestructionsRepository (MongoDB) 
+        → EmailNotificationSender (SMTP) → DailyDigestTemplate (HTML/Text) 
+        → FailedNotificationRepository (DLQ)
+    </div>
+    
+    <ul class="tight">
+        <li>Runs as a scheduled batch job using <strong>Quartz cron</strong></li>
+        <li>Polls MongoDB for records whose notification schedule has become due</li>
+        <li>Groups notifications by department for daily-digest emails</li>
+        <li>Supports hot-reloading runtime configuration from MongoDB</li>
+        <li>Writes failed sends to Dead-Letter-Queue (<code>failedNotifications</code>)</li>
+    </ul>
+</section>
+
+<section>
+    <h2>📁 Project Layout</h2>
+    <pre><code>batch-noti/
+├─ agent.html                  # This file
+├─ appsettings.json                # Static config (Mongo, SMTP, health port)
+├─ appsettings.secrets.json        # Secrets (NOT committed)
+├─ appsettings.secrets.example.json # Template for secrets
+├─ batch.csproj                    # .NET 10 Worker SDK
+├─ Program.cs                      # Host builder, DI, Quartz, health-check
+├─ Config/Config.cs                # All config classes + provider + validators
+├─ Jobs/BatNotiJob.cs              # Quartz IJob (disallow concurrent)
+├─ Services/
+│  ├─ BatNotiService.cs            # Core business logic
+│  ├─ EmailNotificationSender.cs   # MailKit SMTP sender
+│  ├─ SenderAccountResolver.cs     # Department → SMTP account resolution
+│  ├─ BatchSummaryRenderer.cs      # Spectre.Console live UI
+│  └─ Templates/DailyDigestTemplate.cs # HTML/text email templates
+├─ Repositories/
+│  ├─ DestructionsRepository.cs   # MongoDB CRUD operations
+│  └─ FailedNotificationRepository.cs # DLQ operations
+├─ Models/
+│  ├─ Entities/DataDestruction.cs
+│  ├─ Entities/NotificationSchedule.cs
+│  ├─ NotificationGroup.cs
+│  ├─ NotificationMessage.cs
+│  ├─ NotificationSendResult.cs
+│  ├─ FailedNotification.cs
+│  └─ BatchRunState.cs
+├─ Interfaces/
+│  ├─ IDestructionsRepository.cs
+│  ├─ IFailedNotificationRepository.cs
+│  └─ INotificationSender.cs
+├─ HealthChecks/
+│  ├─ HealthCheckHostedService.cs
+│  └─ MongoHealthCheck.cs
+└─ tests/Batch.Noti.Tests/</code></pre>
+</section>
+
+<section>
+    <h2>🏗️ Architecture</h2>
+    <div class="pipeline">
+        <strong>Producer-Consumer Pipeline:</strong><br>
+        [Quartz Cron] → BatNotiJob → BatNotiService<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ DestructionsRepository (MongoDB)<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ EmailNotificationSender (SMTP)<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ DailyDigestTemplate (HTML/Text)<br>
+        &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;→ FailedNotificationRepository (DLQ)
+    </div>
+</section>
+
+<section>
+    <h2>🔧 Notification Pipeline Steps</h2>
+    <p><strong>BatNotiService.RunAsync()</strong> executes these steps:</p>
+    <ol class="tight">
+        <li><strong>Load department tree</strong> (<code>department_level</code> collection) — cached as L1 map</li>
+        <li><strong>Count statistics</strong>: total destructions, expired count, expiring count (BeforeExpireDays window)</li>
+        <li><strong>Fetch pending notifications</strong>: Find destructions with <code>isSent=false</code>, <code>isProcessing=false</code>, <code>notificationDate <= now</code>
+            <ul>
+                <li>Filters out destroyed records (from <code>deleted_destructions</code>)</li>
+                <li>Filters out statuses in <code>DestroyedStatuses</code></li>
+            </ul>
+        </li>
+        <li><strong>Claim candidates</strong> (atomic update): Batch-update <code>isProcessing=true</code> via MongoDB ElemMatch filter
+            <ul>
+                <li>Concurrency: <code>ClaimConcurrency</code> (default 16)</li>
+                <li>Conflicts counted (another instance claimed them)</li>
+            </ul>
+        </li>
+        <li><strong>Group by Department</strong>: Resolve each destruction's department via L1 tree or MakerCode prefix</li>
+        <li><strong>Build email</strong>: Per-department DailyDigestTemplate (HTML + text)</li>
+        <li><strong>Send</strong>: EmailNotificationSender groups by SMTP account, sends via MailKit</li>
+        <li><strong>Post-send</strong>: Mark <code>isSent=true</code> on success. On failure → revert <code>isProcessing=false</code> + write DLQ.</li>
+    </ol>
+</section>
+
+<section>
+    <h2>🏢 Department Resolution (L1)</h2>
+    <ul class="tight">
+        <li>Uses <code>department_level</code> collection (code, level, headCode)</li>
+        <li>Traverses upward to find L1 department (top-level)</li>
+        <li>If department field empty → uses MakerCode prefix matching (<code>MakerCodePrefixDepartments</code>)</li>
+        <li>If no recipient mapping found:
+            <ul>
+                <li><code>GuardUnknownDepartment=true</code> → DLQ + mark as sent</li>
+                <li><code>GuardUnknownDepartment=false</code> → uses <code>EmailSettings:DefaultTo</code></li>
+            </ul>
+        </li>
+    </ul>
+</section>
+
+<section>
+    <h2>⚙️ Configuration Sources</h2>
+    <ol class="tight">
+        <li><strong>Static</strong> — <code>appsettings.json</code>: Mongo connection, SMTP accounts, collection names</li>
+        <li><strong>Secrets</strong> — <code>appsettings.secrets.json</code>: SMTP passwords / env-var references</li>
+        <li><strong>Runtime (Mongo)</strong> — <code>batchnoticonfig</code> collection, doc <code>_id="NotiSettings"</code>:
+            <ul>
+                <li>Hot-reloaded every 15 seconds (<code>ConfigReloadHostedService</code>)</li>
+                <li>Versioned: only reloads if <code>version</code> increments</li>
+                <li>Fields: CronExpression, BeforeExpireDays, ClaimConcurrency, DepartmentRecipients, etc.</li>
+            </ul>
+        </li>
+    </ol>
+
+    <h3>Critical NotiSettings Fields</h3>
+    <table>
+        <tr><th>Field</th><th>Default</th><th>Description</th></tr>
+        <tr><td><code>CronExpression</code></td><td>(required)</td><td>Quartz cron schedule</td></tr>
+        <tr><td><code>BeforeExpireDays</code></td><td>15</td><td>Window for "expiring soon"</td></tr>
+        <tr><td><code>ClaimConcurrency</code></td><td>16</td><td>Batch size for atomic schedule claiming</td></tr>
+        <tr><td><code>GuardUnknownDepartment</code></td><td>true</td><td>Send unmapped depts to DLQ</td></tr>
+        <tr><td><code>DepartmentRecipients</code></td><td>{}</td><td>Department name → email list</td></tr>
+        <tr><td><code>MakerCodePrefixDepartments</code></td><td>{}</td><td>MakerCode prefix → department</td></tr>
+        <tr><td><code>DestroyedStatuses</code></td><td>[]</td><td>Statuses to exclude</td></tr>
+        <tr><td><code>TimeZoneId</code></td><td>Asia/Bangkok</td><td>For RunId and Thai logs</td></tr>
+        <tr><td><code>EnableConsoleUI</code></td><td>true</td><td>Enable Spectre console UI</td></tr>
+    </table>
+</section>
+
+<section>
+    <h2>🏥 Health Check</h2>
+    <ul class="tight">
+        <li>HTTP listener on port <strong>5081</strong> (<code>/health</code> endpoint)</li>
+        <li>Checks MongoDB connectivity via ping command</li>
+        <li>Returns JSON: <code>{ service, version, status, timestamp, checks[] }</code></li>
+    </ul>
+</section>
+
+<section>
+    <h2>🧪 Testing</h2>
+    <p>Tests in <code>tests/Batch.Noti.Tests/</code> require MongoDB on <code>localhost:27017</code>.</p>
+    <p>Tests use <code>SkippableFact</code> — auto-skip when Mongo unavailable.</p>
+    
+    <table>
+        <tr><th>Test File</th><th>Key Scenarios</th></tr>
+        <tr><td><code>BatNotiServiceTests.cs</code></td><td>Success flow, DLQ on failure, expired status, GuardUnknown true/false, MakerCode prefix</td></tr>
+        <tr><td><code>DailyDigestTemplateTests.cs</code></td><td>HTML/text generation, overdue/today/upcoming sections</td></tr>
+        <tr><td><code>EmailNotificationSenderTests.cs</code></td><td>SMTP flow, recipient/sender resolution, error handling</td></tr>
+        <tr><td><code>SenderAccountResolverTests.cs</code></td><td>Department → SMTP mapping</td></tr>
+        <tr><td><code>DestructionsRepositoryTests.cs</code></td><td>Pending filter, destroyed exclusion, atomic claim, bulk status update</td></tr>
+        <tr><td><code>CronReschedulerLogicTests.cs</code></td><td>Cron change detection</td></tr>
+        <tr><td><code>NotiConfigurationProviderTests.cs</code></td><td>Config reload + validation</td></tr>
+        <tr><td><code>NotiRuntimeConfigValidatorTests.cs</code></td><td>Runtime config validation</td></tr>
+        <tr><td><code>ConfigBindingProbeTests.cs</code></td><td>Configuration binding</td></tr>
+    </table>
+    
+    <pre><code>dotnet test tests/Batch.Noti.Tests/</code></pre>
+</section>
+
+<section>
+    <h2>⚠️ Common Pitfalls &amp; Gotchas</h2>
+    <ol class="tight">
+        <li><strong>Runtime config missing</strong>: Exits at startup if <code>NotiSettings</code> not in Mongo. Insert first.</li>
+        <li><strong>Department tree</strong>: Silently degrades if <code>department_level</code> missing (logs warning)</li>
+        <li><strong>SMTP secrets</strong>: Never commit <code>appsettings.secrets.json</code>. Use env vars via <code>PasswordEnv</code></li>
+        <li><strong>Concurrency</strong>: <code>isProcessing</code> flag prevents race conditions (atomic ElemMatch update)</li>
+        <li><strong>DLQ write failure</strong>: Logged but doesn't stop batch (main result already tracked)</li>
+        <li><strong>Console UI fallback</strong>: Falls back to line logging when stdout redirected</li>
+        <li><strong>Time zone</strong>: UTC internally, Asia/Bangkok for RunId and Thai logs</li>
+    </ol>
+</section>
+
+<section>
+    <h2>🤖 AI Agent Quick Reference</h2>
+    <ul class="tight">
+        <li><strong>Before any work</strong>: Read this file first</li>
+        <li><strong>Finding patterns</strong>: Search <code>agent.html</code> for keywords (e.g., "ClaimConcurrency")</li>
+        <li><strong>Making changes</strong>: Prefer <code>patch</code> over <code>write_file</code> for edits</li>
+        <li><strong>Testing</strong>: <code>dotnet test tests/Batch.Noti.Tests/</code> (requires MongoDB)</li>
+        <li><strong>Config validation</strong>: Check <code>NotiRuntimeConfigValidator.Validate()</code> in Config.cs</li>
+    </ul>
+</section>
+
+<section>
+    <h2>💡 AI Efficiency Tips (Token Saving)</h2>
+    <div class="tip">
+        <strong>หลีกเลี่ยงการใช้ token มากเกินไป:</strong>
+        <ol class="tight">
+            <li>อ่าน <code>agent.html</code> ก่อนทำอะไร — อย่าอ่านทุกไฟล์</li>
+            <li>เมื่ออ่านโค้ด ใช้ <code>read_file</code> กับ <code>offset</code> และ <code>limit</code></li>
+            <li>ใช้ <code>patch</code> แทน <code>write_file</code> สำหรับการแก้ไขสั้นๆ</li>
+            <li>หลีกเลี่ยง parallel calls มากกว่า 3 คำสั่ง</li>
+            <li>สำหรับ workflow ที่ทำซ้ำ ให้ใช้ <code>skill_manage</code></li>
+            <li>ผลลัพธ์ <code>write_file</code> มี path อยู่แล้ว — อย่าอ่ากลับไปตรวจสอบ</li>
+        </ol>
+    </div>
+</section>
+
+<section>
+    <h2>🔗 Relationship With batch-expire</h2>
+    <table class="relationship-table">
+        <tr style="background:#34495e; color:white;">
+            <th>Aspect</th><th>batch-noti</th><th>batch-expire</th>
+        </tr>
+        <tr><td>Role</td><td class="consumer">Consumer (sends notifications)</td><td class="producer">Producer (creates destructions)</td></tr>
+        <tr><td>Source collection</td><td><code>destructions</code> (read)</td><td><code>registrations</code> (read)</td></tr>
+        <tr><td>Creates</td><td>Nothing (updates schedules)</td><td><code>destructions</code> documents</td></tr>
+        <tr><td>Updates</td><td><code>isSent</code>/<code>isProcessing</code> on schedules</td><td><code>status</code> field (DS01→DS05→DS06)</td></tr>
+        <tr><td>Sends emails</td><td>Yes</td><td>No</td></tr>
+        <tr><td>Health port</td><td>5081</td><td>5080</td></tr>
+        <tr><td>Config collection</td><td><code>batchnoticonfig</code></td><td><code>batchexpireconfig</code></td></tr>
+        <tr><td>Config doc ID</td><td><code>NotiSettings</code></td><td><code>BatchSettings</code></td></tr>
+        <tr><td>Key calculation</td><td>Department resolution + grouping</td><td>ExpireCalculator date math</td></tr>
+        <tr><td>Parallelism</td><td>Atomic schedule claiming (16)</td><td>Producer-consumer Channel pipeline</td></tr>
+    </table>
+</section>
+
+</body>
+</html>

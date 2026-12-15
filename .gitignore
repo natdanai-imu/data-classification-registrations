@@ -1,0 +1,20 @@
+# Build & Dependency Artifacts
+node_modules/
+.next/
+out/
+bin/
+obj/
+*.user
+*.suo
+.vs/
+
+# Secrets & Local Overrides
+*.secrets.json
+appsettings.Development.json
+.env.local
+.env*.local
+
+# Logs & Runtime
+logs/
+*.log
+mongod.log

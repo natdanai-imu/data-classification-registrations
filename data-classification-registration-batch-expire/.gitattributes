@@ -1,0 +1,20 @@
+# Normalize line endings: CRLF on Windows checkout, LF in the repo.
+* text=auto
+
+# Source files — LF in git, CRLF on Windows checkouts (handled by git)
+*.cs text eol=lf
+*.csproj text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.sh text eol=lf
+
+# Binaries / artifacts — never normalize
+*.dll binary
+*.exe binary
+*.png binary
+*.jpg binary
+*.ico binary
+
+# Git bookkeeping
+.gitignore text eol=lf
+.gitattributes text eol=lf

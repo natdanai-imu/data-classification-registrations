@@ -1,0 +1,7 @@
+**/node_modules
+LICENSE
+README.md
+.env.local
+.env.uat
+.env.sit
+codegen.ts
